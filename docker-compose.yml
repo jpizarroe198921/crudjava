@@ -1,0 +1,56 @@
+services:
+  # SQL Server local para desarrollo
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: sqlserver-dev
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "Dev@12345678"
+      MSSQL_PID: "Developer"
+    ports:
+      - "1433:1433"
+    volumes:
+      - sqlserver-data:/var/opt/mssql
+      - ./sql/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "Dev@12345678" -C -Q "SELECT 1" || exit 1
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # SQL Server init script runner
+  sqlserver-init:
+    image: mcr.microsoft.com/mssql-tools:latest
+    container_name: sqlserver-init
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    volumes:
+      - ./sql/init.sql:/tmp/init.sql
+    entrypoint: /bin/bash
+    command: >
+      -c "/opt/mssql-tools18/bin/sqlcmd -S sqlserver -U sa -P 'Dev@12345678' -C -i /tmp/init.sql && echo 'DB initialized successfully'"
+
+  # API Spring Boot
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: crud-api
+    ports:
+      - "8080:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      DB_HOST: sqlserver
+      DB_PORT: 1433
+      DB_NAME: crud_db
+      DB_USERNAME: sa
+      DB_PASSWORD: "Dev@12345678"
+    depends_on:
+      sqlserver-init:
+        condition: service_completed_successfully
+    restart: on-failure
+
+volumes:
+  sqlserver-data:
